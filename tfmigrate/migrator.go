@@ -2,6 +2,7 @@ package tfmigrate
 
 import (
 	"context"
+	"fmt"
 	"log"
 	"strings"
 
@@ -38,7 +39,13 @@ func setupWorkDir(ctx context.Context, tf tfexec.TerraformCLI, workspace string,
 
 	// init folder
 	log.Printf("[INFO] [migrator@%s] initialize work dir\n", tf.Dir())
-	err = tf.Init(ctx, "-input=false", "-no-color")
+	var initArgs = []string{"-input=false", "-no-color"}
+	for _, b := range backendConfig {
+		initArgs = append(initArgs, fmt.Sprintf("-backend-config=%s", b))
+	}
+	// Use -migrate-state to handle potential backend configuration changes
+	initArgs = append(initArgs, "-migrate-state")
+	err = tf.Init(ctx, initArgs...)
 	if err != nil {
 		if supportsStateReplaceProvider && ignoreLegacyStateInitErr && strings.Contains(err.Error(), tfexec.AcceptableLegacyStateInitError) {
 			log.Printf("[INFO] [migrator@%s] ignoring error '%s' initilizing work dir; the error is expected when using Terraform %s with a legacy Terraform state\n", tf.Dir(), tfexec.AcceptableLegacyStateInitError, constraints)

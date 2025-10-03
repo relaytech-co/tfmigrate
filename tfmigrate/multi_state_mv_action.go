@@ -30,15 +30,14 @@ func NewMultiStateMvAction(source string, destination string) *MultiStateMvActio
 // It moves a resource from a dir to another.
 // It also can rename an address of resource.
 func (a *MultiStateMvAction) MultiStateUpdate(ctx context.Context, fromTf tfexec.TerraformCLI, toTf tfexec.TerraformCLI, fromState *tfexec.State, toState *tfexec.State) (*tfexec.State, *tfexec.State, error) {
-	// move a resource from fromState to a temporary diffState.
-	diffState := tfexec.NewState([]byte{})
-	fromNewState, diffNewState, err := fromTf.StateMv(ctx, fromState, diffState, a.source, a.source, "-backup=/dev/null")
+	// First, move the resource from fromState to toState
+	_, toNewState, err := toTf.StateMv(ctx, fromState, toState, a.source, a.destination, "-backup=/dev/null")
 	if err != nil {
 		return nil, nil, err
 	}
 
-	// move the resource from the diffState to toState.
-	_, toNewState, err := toTf.StateMv(ctx, diffNewState, toState, a.source, a.destination, "-backup=/dev/null")
+	// Then, remove the resource from fromState
+	fromNewState, err := fromTf.StateRm(ctx, fromState, []string{a.source}, "-backup=/dev/null")
 	if err != nil {
 		return nil, nil, err
 	}

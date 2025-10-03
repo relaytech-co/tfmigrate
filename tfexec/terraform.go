@@ -284,8 +284,12 @@ terraform {
 		}
 		// Run the correct init command depending on whether the remote backend is Terraform Cloud
 		if !isBackendTerraformCloud {
-			args = append(args, "-reconfigure")
+			// Always use -migrate-state when switching back to remote to handle backend changes
+			// This is needed because we're switching from local backend back to remote backend
+			log.Printf("[DEBUG] [executor@%s] using -migrate-state to switch back to remote backend\n", c.Dir())
+			args = append(args, "-migrate-state")
 		}
+		log.Printf("[DEBUG] [executor@%s] running terraform init with args: %v\n", c.Dir(), args)
 
 		err = c.Init(ctx, args...)
 		if err != nil {
