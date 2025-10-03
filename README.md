@@ -45,6 +45,7 @@ A Terraform / OpenTofu state migration tool for GitOps.
 
 - GitOps friendly: Write terraform state mv/rm/import commands in HCL, plan and apply it.
 - Monorepo style support: Move resources to other tfstates to split and merge easily for refactoring.
+- Per-directory backend configuration: Specify different backend configurations for each directory in multi-state migrations.
 - Dry run migration: Simulate state operations with a temporary local tfstate and check to see if terraform plan has no changes after the migration without updating remote tfstate.
 - Migration history: Keep track of which migrations have been applied and apply all unapplied migrations in sequence.
 
@@ -76,6 +77,8 @@ If you have been using Terraform in production for a long time, tfstate manipula
 
 In team development, Terraform configurations are generally managed by git and states are shared via remote state storage which is outside of version control. It's a best practice for Terraform.
 However, most Terraform refactorings require not only configuration changes, but also state operations such as state mv/rm/import. It's not desirable to change the remote state before merging configuration changes. Your colleagues may be working on something else and your CI/CD pipeline continuously plan and apply their changes automatically. At the same time, you probably want to check to see if terraform plan has no changes after the migration before merging configuration changes.
+
+When working with layered Terraform architectures or monorepos, different directories often use different backend configurations (e.g., different S3 buckets, GCS buckets, or Terraform Cloud workspaces). tfmigrate supports per-directory backend configuration, allowing you to migrate resources between directories with different backend setups seamlessly.
 
 To fit into the GitOps workflow, the answer is obvious. We should commit all terraform state operations to git.
 This brings us to a new paradigm, that is to say, Terraform state operation as Code!
@@ -731,9 +734,11 @@ The `multi_state` migration updates states in two different directories. It is i
 - `from_dir` (required): A working directory where states of resources move from.
 - `from_skip_plan` (optional): If true, `tfmigrate` will not perform and analyze a `terraform plan` in the `from_dir`.
 - `from_workspace` (optional): A terraform workspace in the FROM directory. Defaults to "default".
+- `from_backend_config` (optional): Backend configuration for the FROM directory. If not specified, uses the global backend config.
 - `to_dir` (required): A working directory where states of resources move to.
 - `to_skip_plan` (optional): If true, `tfmigrate` will not perform and analyze a `terraform plan` in the `to_dir`.
 - `to_workspace` (optional): A terraform workspace in the TO directory. Defaults to "default".
+- `to_backend_config` (optional): Backend configuration for the TO directory. If not specified, uses the global backend config.
 - `actions` (required): Actions is a list of multi state action. An action is a plain text for state operation. Valid formats are the following.
   - `"mv <source> <destination>"`
   - `"xmv <source> <destination>"`
@@ -783,6 +788,29 @@ migration "multi_state" "merge_dir1_to_dir2" {
   ]
 }
 ```
+
+#### multi_state with per-directory backend configuration
+
+When migrating resources between directories that use different backend configurations (the terraform init `-backend-config` flag), you can specify per-directory backend configs:
+
+```hcl
+migration "multi_state" "mv_with_different_backends" {
+  from_dir = "test-folder=one"
+  to_dir   = "test-folder-two"
+  from_backend_config = []  # test-folder uses hardcoded backend
+  to_backend_config = ["backend-config-sandbox.hcl"]  # 01-storage needs backend config
+  force = true  # Allow migration even with configuration differences
+  actions = [
+    "mv google_storage_bucket.test_bucket google_storage_bucket.test_bucket"
+  ]
+}
+```
+
+**Backend configuration options:**
+- `from_backend_config` and `to_backend_config` accept an array of strings
+- Each string can be either a file path (e.g., `"backend-config.hcl"`) or a key=value pair (e.g., `"bucket=my-bucket"`)
+- If not specified, the migration will use the global `--backend-config` option
+- If both are specified, per-directory configs take precedence over global config
 
 ## Integrations
 

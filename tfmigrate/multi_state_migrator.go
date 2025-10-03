@@ -26,6 +26,10 @@ type MultiStateMigratorConfig struct {
 	FromWorkspace string `hcl:"from_workspace,optional"`
 	// ToWorkspace is a workspace within ToDir
 	ToWorkspace string `hcl:"to_workspace,optional"`
+	// FromBackendConfig is a backend configuration for the from directory
+	FromBackendConfig []string `hcl:"from_backend_config,optional"`
+	// ToBackendConfig is a backend configuration for the to directory
+	ToBackendConfig []string `hcl:"to_backend_config,optional"`
 	// Actions is a list of multi state action.
 	// Each action is a plain text for state operation.
 	// Valid formats are the following.
@@ -63,7 +67,7 @@ func (c *MultiStateMigratorConfig) NewMigrator(o *MigratorOption) (Migrator, err
 		c.ToWorkspace = "default"
 	}
 
-	return NewMultiStateMigrator(c.FromDir, c.ToDir, c.FromWorkspace, c.ToWorkspace, actions, o, c.Force, c.FromSkipPlan, c.ToSkipPlan), nil
+	return NewMultiStateMigrator(c.FromDir, c.ToDir, c.FromWorkspace, c.ToWorkspace, actions, o, c.Force, c.FromSkipPlan, c.ToSkipPlan, c.FromBackendConfig, c.ToBackendConfig), nil
 }
 
 // MultiStateMigrator implements the Migrator interface.
@@ -87,13 +91,17 @@ type MultiStateMigrator struct {
 	o *MigratorOption
 	// force operation in case of unexpected diff
 	force bool
+	// fromBackendConfig is the backend configuration for the from directory
+	fromBackendConfig []string
+	// toBackendConfig is the backend configuration for the to directory
+	toBackendConfig []string
 }
 
 var _ Migrator = (*MultiStateMigrator)(nil)
 
 // NewMultiStateMigrator returns a new MultiStateMigrator instance.
 func NewMultiStateMigrator(fromDir string, toDir string, fromWorkspace string, toWorkspace string,
-	actions []MultiStateAction, o *MigratorOption, force bool, fromSkipPlan bool, toSkipPlan bool) *MultiStateMigrator {
+	actions []MultiStateAction, o *MigratorOption, force bool, fromSkipPlan bool, toSkipPlan bool, fromBackendConfig []string, toBackendConfig []string) *MultiStateMigrator {
 	fromTf := tfexec.NewTerraformCLI(tfexec.NewExecutor(fromDir, os.Environ()))
 	toTf := tfexec.NewTerraformCLI(tfexec.NewExecutor(toDir, os.Environ()))
 	if o != nil && len(o.ExecPath) > 0 {
@@ -104,15 +112,17 @@ func NewMultiStateMigrator(fromDir string, toDir string, fromWorkspace string, t
 	}
 
 	return &MultiStateMigrator{
-		fromTf:        fromTf,
-		fromSkipPlan:  fromSkipPlan,
-		toTf:          toTf,
-		toSkipPlan:    toSkipPlan,
-		fromWorkspace: fromWorkspace,
-		toWorkspace:   toWorkspace,
-		actions:       actions,
-		o:             o,
-		force:         force,
+		fromTf:            fromTf,
+		fromSkipPlan:      fromSkipPlan,
+		toTf:              toTf,
+		toSkipPlan:        toSkipPlan,
+		fromWorkspace:     fromWorkspace,
+		toWorkspace:       toWorkspace,
+		actions:           actions,
+		o:                 o,
+		force:             force,
+		fromBackendConfig: fromBackendConfig,
+		toBackendConfig:   toBackendConfig,
 	}
 }
 
@@ -122,7 +132,13 @@ func NewMultiStateMigrator(fromDir string, toDir string, fromWorkspace string, t
 // the Migrator interface between a single and multi state migrator.
 func (m *MultiStateMigrator) plan(ctx context.Context) (fromCurrentState *tfexec.State, toCurrentState *tfexec.State, err error) {
 	// setup fromDir.
-	fromCurrentState, fromSwitchBackToRemoteFunc, err := setupWorkDir(ctx, m.fromTf, m.fromWorkspace, m.o.IsBackendTerraformCloud, m.o.BackendConfig, false)
+	fromBackendConfig := m.fromBackendConfig
+	// Only fall back to global backend config if fromBackendConfig is nil (not explicitly set)
+	// If fromBackendConfig is an empty slice, it means it was explicitly set to empty
+	if fromBackendConfig == nil {
+		fromBackendConfig = m.o.BackendConfig
+	}
+	fromCurrentState, fromSwitchBackToRemoteFunc, err := setupWorkDir(ctx, m.fromTf, m.fromWorkspace, m.o.IsBackendTerraformCloud, fromBackendConfig, false)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -132,7 +148,13 @@ func (m *MultiStateMigrator) plan(ctx context.Context) (fromCurrentState *tfexec
 	}()
 
 	// setup toDir.
-	toCurrentState, toSwitchBackToRemoteFunc, err := setupWorkDir(ctx, m.toTf, m.toWorkspace, m.o.IsBackendTerraformCloud, m.o.BackendConfig, false)
+	toBackendConfig := m.toBackendConfig
+	// Only fall back to global backend config if toBackendConfig is nil (not explicitly set)
+	// If toBackendConfig is an empty slice, it means it was explicitly set to empty
+	if toBackendConfig == nil {
+		toBackendConfig = m.o.BackendConfig
+	}
+	toCurrentState, toSwitchBackToRemoteFunc, err := setupWorkDir(ctx, m.toTf, m.toWorkspace, m.o.IsBackendTerraformCloud, toBackendConfig, false)
 	if err != nil {
 		return nil, nil, err
 	}
